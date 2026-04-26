@@ -22,8 +22,9 @@ This repo ships agent skills under `.agents/skills/`, organized into three audie
 | `nemoclaw/src/onboard/` | TypeScript | Onboarding config |
 | `nemoclaw-blueprint/` | YAML | Blueprint definition and network policies |
 | `scripts/` | Bash/JS/TS | Install helpers, setup, automation, E2E tooling |
-| `test/` | JavaScript (ESM) | Root-level integration tests (Vitest) |
-| `test/e2e/` | Bash/JS | End-to-end tests (Brev cloud instances) |
+| `src/lib/*.test.ts` | TypeScript | CLI unit tests co-located with source (run by `cli` Vitest project) |
+| `test/` | TypeScript (ESM) | Root-level integration tests (Vitest) |
+| `test/e2e/brev-e2e.test.ts` | TypeScript | Cloud E2E test (Brev instances) |
 | `docs/` | Markdown (MyST) | User-facing docs (Sphinx) |
 
 ## Quick Reference
@@ -34,7 +35,9 @@ This repo ships agent skills under `.agents/skills/`, organized into three audie
 | Build plugin | `cd nemoclaw && npm run build` |
 | Watch mode | `cd nemoclaw && npm run dev` |
 | Run all tests | `npm test` |
-| Run plugin tests | `cd nemoclaw && npm test` |
+| Run a single Vitest project | `npx vitest run --project <cli\|plugin\|installer-integration\|e2e-brev>` |
+| Run a single test file | `npx vitest run path/to/file.test.ts` |
+| Plugin checks (lint + format + tsc) | `cd nemoclaw && npm run check` |
 | Run all linters | `make check` |
 | Run all hooks manually | `npx prek run --all-files` |
 | Type-check CLI | `npm run typecheck:cli` |
@@ -55,15 +58,18 @@ The `bin/` directory uses CommonJS intentionally for the launcher and a few comp
 
 ### Testing Strategy
 
-Tests are organized into three Vitest projects defined in `vitest.config.ts`:
+Tests are organized into four Vitest projects defined in `vitest.config.ts`:
 
-1. **`cli`** — `test/**/*.test.{js,ts}` — integration tests for CLI behavior
-2. **`plugin`** — `nemoclaw/src/**/*.test.ts` — unit tests co-located with source
-3. **`e2e-brev`** — `test/e2e/brev-e2e.test.js` — cloud E2E (requires `BREV_API_TOKEN`)
+1. **`cli`** — `test/**/*.test.{js,ts}` and `src/**/*.test.ts` — CLI integration tests in `test/` plus unit tests co-located in `src/lib/` (excludes `test/e2e/` and the installer-integration files)
+2. **`installer-integration`** — `test/install-preflight.test.ts`, `test/install-openshell-version-check.test.ts` — slow tests that spawn real `bash install.sh` processes; only runs in CI or when `NEMOCLAW_RUN_INSTALLER_TESTS=1`
+3. **`plugin`** — `nemoclaw/src/**/*.test.ts` — plugin unit tests co-located with source
+4. **`e2e-brev`** — `test/e2e/brev-e2e.test.ts` — cloud E2E (only enabled when `BREV_API_TOKEN` is set)
+
+`npm test` runs the projects that are enabled in the current environment. To run only one project, pass `--project <name>` to `npx vitest run`. The plugin's own `package.json` does not have a `test` script — plugin tests run from the repo root via the `plugin` project. Coverage is configured for `nemoclaw/src/**/*.ts` only.
 
 When writing tests:
 
-- Root-level tests (`test/`) use ESM imports
+- Root-level tests (`test/`) use ESM TypeScript imports
 - Plugin tests use TypeScript and are co-located with their source files
 - Mock external dependencies; don't call real NVIDIA APIs in unit tests
 - E2E tests run on ephemeral Brev cloud instances
@@ -150,7 +156,7 @@ All hooks managed by [prek](https://prek.j178.dev/) (installed via `npm install`
 
 - Entry point: `bin/nemoclaw.js` (launches the compiled CLI in `dist/`)
 - Main CLI implementation lives in `src/lib/` and compiles to `dist/lib/`
-- Add tests in `test/`
+- Co-locate unit tests next to the source (`src/lib/foo.test.ts`); put cross-cutting integration tests in `test/`
 
 **Adding a plugin feature:**
 
