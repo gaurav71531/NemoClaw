@@ -139,6 +139,49 @@ Respond to the wizard as follows.
 4. At the `Other Anthropic-compatible endpoint model []:` prompt, enter the model ID exactly as it appears in your gateway's model catalog.
 :::
 
+:::{dropdown} AWS Bedrock via the bundled translation proxy
+:icon: link-external
+
+NemoClaw cannot talk to Bedrock directly — Bedrock uses SigV4 signing, a different URL path, and a different request body shape than the Anthropic Messages API. The repository ships a translating proxy at `scripts/bedrock-proxy.js` that accepts Anthropic Messages requests on a local port and forwards them to Bedrock with the right path, body, and auth. Streaming (`stream: true`) is supported — the proxy translates Bedrock's binary `vnd.amazon.eventstream` frames into Anthropic SSE.
+
+**1. Generate a token and start the proxy.**
+
+```console
+$ export BEDROCK_PROXY_TOKEN=$(openssl rand -base64 24)
+$ export AWS_REGION=us-west-2
+$ export AWS_ACCESS_KEY_ID=...        # or set BEDROCK_API_KEY for Bearer auth
+$ export AWS_SECRET_ACCESS_KEY=...
+$ node scripts/bedrock-proxy.js
+bedrock-proxy listening on 0.0.0.0:11436 -> bedrock-runtime.us-west-2.amazonaws.com
+auth mode: SigV4
+```
+
+The proxy resolves credentials in this order: `BEDROCK_API_KEY` (used as `Authorization: Bearer`) → `AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY` (+ optional `AWS_SESSION_TOKEN`) for SigV4 signing. The listen port can be overridden with `NEMOCLAW_BEDROCK_PROXY_PORT`.
+
+If your credentials live in a profile in `~/.aws/credentials` (including SSO and assumed-role profiles), let the AWS CLI resolve them and export the result as env vars before starting the proxy:
+
+```console
+$ eval "$(aws configure export-credentials --profile myprofile --format env)"
+$ node scripts/bedrock-proxy.js
+```
+
+This works for any profile type the AWS CLI supports — static keys, SSO sessions, `source_profile`/`role_arn` chains, and `credential_process`.
+
+**2. Onboard NemoClaw against the proxy.**
+
+```console
+$ NEMOCLAW_PROVIDER=anthropicCompatible \
+  NEMOCLAW_ENDPOINT_URL=http://localhost:11436 \
+  NEMOCLAW_MODEL=anthropic.claude-sonnet-4-6-20250929-v1:0 \
+  COMPATIBLE_ANTHROPIC_API_KEY=$BEDROCK_PROXY_TOKEN \
+  nemoclaw onboard --non-interactive
+```
+
+For interactive onboarding, choose **Option 5: Other Anthropic-compatible endpoint** and use `http://localhost:11436` as the base URL, your Bedrock model ID (for example `anthropic.claude-sonnet-4-6-20250929-v1:0`) as the model, and `$BEDROCK_PROXY_TOKEN` as the API key.
+
+The agent inside the sandbox sends Anthropic-shaped `POST /v1/messages` requests; the proxy strips the `model` and `stream` fields, injects `anthropic_version: bedrock-2023-05-31`, signs the request, and forwards to `bedrock-runtime.<region>.amazonaws.com/model/<modelId>/invoke` (or `/invoke-with-response-stream` for streaming). Bedrock's response body for Anthropic models is already Anthropic-shaped, so non-streaming responses pass through unchanged; streaming responses have their binary EventStream frames re-emitted as Anthropic SSE events.
+:::
+
 :::{dropdown} Option 6: Google Gemini
 :icon: server
 
